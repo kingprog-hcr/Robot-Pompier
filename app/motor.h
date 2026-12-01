@@ -1,8 +1,6 @@
 #ifndef MOTOR_H_
 #define MOTOR_H_
 
-// Fréquence ARR maximale définie dans le .ioc (8499)
-#define PWM_MAX 8499
 #include <stm32g4_timer.h>
 
 typedef struct {

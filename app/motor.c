@@ -1,10 +1,10 @@
 #include <stm32g4_timer.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <motor.h>
+#include "motor.h"
 
 // Tableau global contenant la configuration matérielle de chaque moteur
-const Motor_t MY_MOTORS[4] = {
+const Motor_t MY_MOTORS[2] = {
 // Moteurs droits
 { .timer_fin = TIMER3_ID, .channel_fin = TIM_CHANNEL_1, .timer_rin = TIMER3_ID, .channel_rin = TIM_CHANNEL_3 },
 // Moteurs gauches
@@ -15,19 +15,19 @@ void Motors_Init(void) {
 
 
 // 1. Configuration des TIMERs pour une période de 50 us (sans interruption)
-BSP_TIMER_run_us(TIMER3_ID, 50, 0); // Moteur 0 et 3
+BSP_TIMER_run_us(TIMER3_ID, 50, 0); // Moteur 0
 BSP_TIMER_run_us(TIMER4_ID, 50, 0); // Moteur 1
 
 
 
 // 2. Activer la PWM sur les TIMERs,en fonction du canal pour chaque moteur, puissance 0, sans remap, sans canal négatif
 //Moteurs de droite
-BSP_TIMER_enable_PWM(TIMER3_ID, TIM_CHANNEL_3, 0, 0, 0); //Rin
-BSP_TIMER_enable_PWM(TIMER3_ID, TIM_CHANNEL_1, 0, 1, 0); // Fin
+BSP_TIMER_enable_PWM(TIMER3_ID, TIM_CHANNEL_3, 0, 0, 0); //Rin PB0
+BSP_TIMER_enable_PWM(TIMER3_ID, TIM_CHANNEL_1, 0, 1, 0); // Fin PB4
 
 //Moteurs de gauche
-BSP_TIMER_enable_PWM(TIMER4_ID, TIM_CHANNEL_1, 0, 0,0); //Rin
-BSP_TIMER_enable_PWM(TIMER4_ID, TIM_CHANNEL_2, 0, 1,0); // Fin
+BSP_TIMER_enable_PWM(TIMER4_ID, TIM_CHANNEL_1, 0, 1,0); //Rin PB6
+BSP_TIMER_enable_PWM(TIMER4_ID, TIM_CHANNEL_2, 0, 0,0); // Fin PA12
 
 }
 
