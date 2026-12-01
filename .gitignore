@@ -20,3 +20,5 @@ Release/
 # Fichiers utilisateur spécifiques à STM32CubeIDE (optionnel)
 *.launch
 
+
+.settings/language.settings.xml
