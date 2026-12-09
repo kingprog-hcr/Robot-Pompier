@@ -169,6 +169,18 @@ void Test_motors(void){
 					printf("Arret \n");
 					break;
 
+				case 'D':
+					Motors_SetSpeed(0,100);
+					Motors_SetSpeed(1,50);
+					printf("Droite \n");
+					break;
+
+				case 'G':
+					Motors_SetSpeed(0,-50);
+					Motors_SetSpeed(1,50);
+					printf("Gauche \n");
+					break;
+
 				default :
 					break;
 						}
