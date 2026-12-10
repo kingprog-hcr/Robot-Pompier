@@ -22,6 +22,7 @@
 #include "tests.h"
 #include "stm32g4_hc05.h"
 
+
 /**
   * @brief  Point d'entrée de votre application
   */
@@ -37,12 +38,10 @@ int main(void)
 	// GPIO
 	BSP_GPIO_enable();
 
-	// UART2
-	BSP_UART_init(UART2_ID,115200);
-	HC05_set_echo_for_AT_mode();
-	BSP_SYS_set_std_usart(UART2_ID, UART2_ID, UART2_ID);
 
-
+	BSP_UART_init(UART1_ID, 9600);
+	// on redirige le printf vers l'UART1
+	BSP_SYS_set_std_usart(UART1_ID, UART1_ID, UART1_ID);
 
 	// Configure output to control nucleo's green LED
 	BSP_GPIO_pin_config(GPIOB, GPIO_PIN_8, GPIO_MODE_OUTPUT_PP, GPIO_NOPULL, GPIO_SPEED_FAST, GPIO_NO_AF);
@@ -58,6 +57,7 @@ int main(void)
 
 
 
+		Test_motors();
 
 
 		/*

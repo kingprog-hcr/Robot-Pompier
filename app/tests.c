@@ -145,21 +145,21 @@ void Test_motors(void){
 	uint8_t command = 0;
 
 
-		if(BSP_UART_data_ready(UART2_ID)){ // liaison avec le PC
-			command = BSP_UART_getc(UART2_ID);
+		if(BSP_UART_data_ready(UART1_ID)){
+			command = BSP_UART_getc(UART1_ID);
 			switch(command){
 
 				case 'A':
 								// Avancer
-					Motors_SetSpeed(0, 200);
-					Motors_SetSpeed(1, 200);
+					Motors_SetSpeed(0, 300);
+					Motors_SetSpeed(1, 300);
 					printf("Avancer \n");
 					break;
 
 				case 'R':
 						// Reculer
-					Motors_SetSpeed(0, -200);
-					Motors_SetSpeed(1, -200);
+					Motors_SetSpeed(0, -300);
+					Motors_SetSpeed(1, -300);
 					printf("Reculer \n");
 					break;
 
@@ -170,14 +170,14 @@ void Test_motors(void){
 					break;
 
 				case 'D':
-					Motors_SetSpeed(0,100);
-					Motors_SetSpeed(1,50);
+					Motors_SetSpeed(0,400);
+					Motors_SetSpeed(1,300);
 					printf("Droite \n");
 					break;
 
 				case 'G':
-					Motors_SetSpeed(0,-50);
-					Motors_SetSpeed(1,50);
+					Motors_SetSpeed(0,-400);
+					Motors_SetSpeed(1,400);
 					printf("Gauche \n");
 					break;
 
