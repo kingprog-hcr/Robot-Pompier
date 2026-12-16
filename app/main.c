@@ -16,11 +16,10 @@
 #include "stm32g4_uart.h"
 #include "stm32g4_utils.h"
 #include "stm32g4xx_it.h"
-#include "tft_ili9341/stm32g4_ili9341.h"
 #include "App/app_fsm.h"
 #include <stdio.h>
 #include "tests.h"
-#include "stm32g4_hc05.h"
+
 
 
 /**
@@ -54,22 +53,15 @@ int main(void)
 	//-- Application ------------------------------------------------
 	while (1)
 	{
+		Test_Ultrason_run();
 
-
-
-		Test_motors();
-
-
-		/*
 		if(u8_FlagSysTick == 1u)
 		{
 			App_FSM();
 
 			u8_FlagSysTick = 0u;
 		}
-		Test_FlameSensor();
-		HAL_Delay(500);
-		*/
+
 
 	}
 }

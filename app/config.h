@@ -68,7 +68,7 @@
 #define BUZZER_PORT GPIOA
 #define BUZZER_PIN GPIO_PIN_8
 
-#define USE_MPU6050			0 // Acc�l�rom�tre, Gyroscope
+#define USE_MPU6050			1 // Acc�l�rom�tre, Gyroscope
 #define USE_APDS9960		0 // Capteur de mouvements, pr�sence, couleurs
 #define USE_BMP180			0 // Capteur de pression atmosph�rique
 #define USE_BH1750FVI		0 // Capteur de luminosit� ambiante

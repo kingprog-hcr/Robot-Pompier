@@ -64,10 +64,10 @@ void Test_Ultrason_run(void)
 
 
     /* * Ajout du capteur ultrason avec les broches :
-         * - Trigger : PB3 (GPIOB, GPIO_PIN_3)
-         * - Echo    : PA7 (GPIOA, GPIO_PIN_7)
+         * - Trigger : PB3 (GPIOB, GPIO_PIN_3)  PA0
+         * - Echo    : PA7 (GPIOA, GPIO_PIN_7)  PA11
          */
-        if (BSP_HCSR04_add(&id_ultrason, GPIOB, GPIO_PIN_3, GPIOA, GPIO_PIN_7) == HAL_OK) {
+        if (BSP_HCSR04_add(&id_ultrason, GPIOA, GPIO_PIN_0, GPIOA, GPIO_PIN_11) == HAL_OK) {
             printf("[SUCCESS] Capteur ultrason ajoute (Trig:PB3, Echo:PA7) - ID : %d\n", id_ultrason);
         } else {
             printf("[ERROR] Impossible d'ajouter le capteur ultrason.\n");
@@ -96,6 +96,12 @@ void Test_Ultrason_run(void)
             case HAL_OK:
                 // Affichage en cm (\r pour réécrire sur la même ligne)
                 printf("Distance mesurée : %3d cm\r", distance_mm / 10);
+                if(distance_mm < 100) {
+                	HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_SET);
+                }
+                else{
+                	HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_RESET);
+                }
                 break;
 
             case HAL_TIMEOUT:
