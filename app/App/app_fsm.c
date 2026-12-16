@@ -8,6 +8,7 @@
 #include "stm32g4_uart.h"
 #include "stm32g4_utils.h"
 #include "stm32g4_gpio.h"
+#include "stm32g4_mpu6050.h"
 #include <stdio.h>
 #include "motor.h"
 
@@ -34,6 +35,10 @@ static uint32_t last_ultrasonic_tick  = 0;
 static uint8_t id_ultrason            = 0;
 static uint16_t distance_mm           = 0;
 static uint16_t flame_value = FLAME_THRESHOLD_ADC + 1;
+
+
+static MPU6050_t config_mpu;                    // Structure de configuration et de stockage des données de l'IMU MPU6050
+static MPU6050_Result_t status;            // Variable de retour pour stocker le code d'erreur de l'initialisation IMU
 
 //-- Prototypes locaux ---------------------------------------
 static void Robot_Init(void);
@@ -68,6 +73,12 @@ static void Robot_Init(void)
 	{
 		printf("[ERROR] Impossible d'ajouter le capteur ultrason.\n");
 	}
+
+	// Initialisation de l'IMU (MPU6050) en I2C
+	    status = MPU6050_Init(&config_mpu, NULL, 0, MPU6050_Device_0, MPU6050_Accelerometer_8G, MPU6050_Gyroscope_2000s);
+	    if (status == MPU6050_Result_Ok) {
+	        printf("[DRONE] IMU Initialisée.\n");
+	    }
 }
 
 //------------------------------------------------------------

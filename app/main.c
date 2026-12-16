@@ -46,14 +46,13 @@ int main(void)
 	BSP_GPIO_pin_config(GPIOB, GPIO_PIN_8, GPIO_MODE_OUTPUT_PP, GPIO_NOPULL, GPIO_SPEED_FAST, GPIO_NO_AF);
 
 
-	Test_Init();
+
 
 
 
 	//-- Application ------------------------------------------------
 	while (1)
 	{
-		Test_Ultrason_run();
 
 		if(u8_FlagSysTick == 1u)
 		{
