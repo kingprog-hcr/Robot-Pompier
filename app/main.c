@@ -19,6 +19,7 @@
 #include "App/app_fsm.h"
 #include <stdio.h>
 #include "tests.h"
+#include "stm32g4_mpu6050.h"
 
 
 
@@ -60,6 +61,8 @@ int main(void)
 
 			u8_FlagSysTick = 0u;
 		}
+
+
 
 
 	}
