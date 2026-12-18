@@ -1,7 +1,7 @@
 //-- Include -------------------------------------------------
 #include "app_fsm.h"
 #include "flame_sensor.h"
-#include "stdint.h"
+#include <stdint.h>
 #include "config.h"
 #include "stm32g4_hcsr04.h"
 #include "stm32g4_uart.h"
@@ -17,11 +17,15 @@
 #define TICK_PERIOD_MS          1
 #define OBSTACLE_DISTANCE       200
 #define ULTRASONIC_PERIOD_MS    60
+#define REVERSE_DURATION_MS     1000
 #define GYRO_CALIB_SAMPLES      100
 #define GYRO_CALIB_DELAY_MS     5
 #define GYRO_DEADBAND_RAW       15.0f   // Seuil anti-bruit en LSB à l'arrêt (~0,9 °/s en plage 2000 °/s)
 #define MANUAL_TURN_SPEED       300
+#define AUTO_PATROL_SPEED       250
+#define AUTO_REVERSE_SPEED      -300
 #define TARGET_TURN_90_DEG      90.0f
+#define MANUAL_ALARM_BUZZER_MS  500
 
 //-- Enum ----------------------------------------------------
 typedef enum
@@ -29,6 +33,8 @@ typedef enum
 	ST_INIT = 0,
 	ST_MANUAL,
 	ST_AUTO_PATROL,
+	ST_AUTO_REVERSE,
+	ST_AUTO_TURN,
 	ST_NB
 } e_State;
 
@@ -36,9 +42,17 @@ typedef enum
 static e_State e_current_state        = ST_INIT;
 static e_State e_previous_state       = ST_INIT;
 static uint32_t u32_timer_ms          = 0;
+
 static uint32_t last_ultrasonic_tick  = 0;
 static uint8_t id_ultrason            = 0;
 static uint16_t distance_mm           = 0;
+
+static bool obstacle_detected         = false;
+static uint32_t last_obstacle_tick    = 0;
+
+static bool manual_moving_forward = false;
+static uint16_t buzzer_timer_ms   = 0;
+
 static uint16_t flame_value           = FLAME_THRESHOLD_ADC + 1;
 
 static MPU6050_t config_mpu;          // Structure de configuration et de mesures de l'IMU MPU6050
@@ -55,6 +69,41 @@ static void Robot_Init(void);
 static void Calibrate_Gyro_Z(void);
 static float Filter_Gyro_Z_Dps(int16_t raw_gyro_z);
 static void Update_Gyro_Rotation(float gyro_z_dps, float target_angle_deg);
+static void Stop_Actuators(void);
+static void Start_Auto_Turn_90(void);
+
+//------------------------------------------------------------
+//
+// Stop_Actuators : Coupe moteurs, buzzer, pompe et rotation IMU
+//
+//------------------------------------------------------------
+static void Stop_Actuators(void)
+{
+	manual_moving_forward = false;
+	Motors_SetSpeed(0, 0);
+	Motors_SetSpeed(1, 0);
+	HAL_GPIO_WritePin(PUMP_GPIO_PORT, PUMP_GPIO_PIN, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_RESET);
+	pump_active = false;
+	obstacle_detected = false;
+	rotation_active = false;
+	integrated_angle_deg = 0.0f;
+	buzzer_timer_ms = 0;
+}
+
+//------------------------------------------------------------
+//
+// Start_Auto_Turn_90 : Démarre un quart de tour IMU en mode auto
+//
+//------------------------------------------------------------
+static void Start_Auto_Turn_90(void)
+{
+	integrated_angle_deg = 0.0f;
+	last_gyro_tick = HAL_GetTick();
+	rotation_active = true;
+	Motors_SetSpeed(0, -MANUAL_TURN_SPEED);
+	Motors_SetSpeed(1, MANUAL_TURN_SPEED);
+}
 
 //------------------------------------------------------------
 //
@@ -116,7 +165,7 @@ static void Update_Gyro_Rotation(float gyro_z_dps, float target_angle_deg)
 	// Intégration numérique : angle (deg) += vitesse angulaire (deg/s) * dt (s)
 	integrated_angle_deg += gyro_z_dps * dt_sec;
 
-	// Arrêt dès que l'amplitude parcourue atteint l'angle cible (90° ou 180°)
+	// Arrêt dès que l'amplitude parcourue atteint l'angle cible
 	if (fabsf(integrated_angle_deg) >= target_angle_deg)
 	{
 		Motors_SetSpeed(0, 0);
@@ -127,6 +176,14 @@ static void Update_Gyro_Rotation(float gyro_z_dps, float target_angle_deg)
 	}
 }
 
+
+static void Stop_Forwarding(void){
+	Motors_SetSpeed(0, 0);
+	Motors_SetSpeed(1, 0);
+	manual_moving_forward = false;
+	buzzer_timer_ms = MANUAL_ALARM_BUZZER_MS;
+	printf("Obstacle devant (%u mm) : avance bloquee\n", distance_mm);
+}
 //------------------------------------------------------------
 //
 // Robot_Init : Initialisation des capteurs et actionneurs
@@ -186,6 +243,22 @@ void App_FSM(void)
 	// Incrément du timer logiciel (appel attendu toutes les 1 ms)
 	u32_timer_ms += (uint32_t)TICK_PERIOD_MS;
 
+	// Décrémente le timer du bip d'alerte toutes les 1 ms
+	if (buzzer_timer_ms > 0)
+	{
+	    buzzer_timer_ms--;
+	}
+
+	// Le buzzer sonne si la pompe manuelle est active OU si un bip d'alerte est en cours
+	if (pump_active || (buzzer_timer_ms > 0))
+	{
+	    HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_SET);
+	}
+	else if (e_current_state != ST_AUTO_REVERSE)
+	{
+	    HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_RESET);
+	}
+
 	// Tâches asynchrones de gestion du capteur ultrason
 	BSP_HCSR04_process_main();
 	if (BSP_HCSR04_get_value(id_ultrason, &current_distance_mm) == HAL_OK)
@@ -211,10 +284,6 @@ void App_FSM(void)
 	{
 		//-- Init ----------------------------------
 		case ST_INIT :
-			if (entrance)
-			{
-				u32_timer_ms = 0;
-			}
 			Robot_Init();
 			u32_timer_ms = 0;
 			e_current_state = ST_MANUAL;
@@ -224,27 +293,29 @@ void App_FSM(void)
 		case ST_MANUAL :
 			if (entrance)
 			{
-				// Arrêt de sécurité à l'entrée en mode manuel
-				Motors_SetSpeed(0, 0);
-				Motors_SetSpeed(1, 0);
-				rotation_active = false;
-				integrated_angle_deg = 0.0f;
+				Stop_Actuators();
 			}
 
-			// Traitement d'une nouvelle commande reçue
 			switch (command)
 			{
 				case 'A':
-					// Avancer
-					rotation_active = false;
-					integrated_angle_deg = 0.0f;
-					Motors_SetSpeed(0, 300);
-					Motors_SetSpeed(1, 300);
-					printf("Avancer \n");
+					if (distance_mm > 0 && distance_mm < OBSTACLE_DISTANCE)
+					{
+					Stop_Forwarding();
+					}
+					else
+					 {
+						rotation_active = false;
+						integrated_angle_deg = 0.0f;
+					    manual_moving_forward = true;
+					    Motors_SetSpeed(0, 300);
+					    Motors_SetSpeed(1, 300);
+					    printf("Avancer \n");
+					}
 					break;
 
 				case 'R':
-					// Reculer
+					manual_moving_forward = false;
 					rotation_active = false;
 					integrated_angle_deg = 0.0f;
 					Motors_SetSpeed(0, -300);
@@ -253,91 +324,141 @@ void App_FSM(void)
 					break;
 
 				case 'S':
-					// Arrêt immédiat des roues et de la rotation en cours
-					rotation_active = false;
-					integrated_angle_deg = 0.0f;
-					Motors_SetSpeed(0, 0);
-					Motors_SetSpeed(1, 0);
+
+					Stop_Actuators();
 					printf("Arret \n");
 					break;
 
 				case 'D':
-					// Démarre une rotation à droite mesurée par l'IMU jusqu'à 90°
+					manual_moving_forward = false;
 					integrated_angle_deg = 0.0f;
 					last_gyro_tick = HAL_GetTick();
 					rotation_active = true;
 					Motors_SetSpeed(0, MANUAL_TURN_SPEED);
 					Motors_SetSpeed(1, -MANUAL_TURN_SPEED);
-					printf("Droite (90 deg IMU)\n");
+					printf("Droite (90 deg)\n");
 					break;
 
 				case 'G':
-					// Démarre une rotation à gauche mesurée par l'IMU jusqu'à 90°
+					manual_moving_forward = false;
 					integrated_angle_deg = 0.0f;
 					last_gyro_tick = HAL_GetTick();
 					rotation_active = true;
 					Motors_SetSpeed(0, -MANUAL_TURN_SPEED);
 					Motors_SetSpeed(1, MANUAL_TURN_SPEED);
-					printf("Gauche (90 deg IMU)\n");
+					printf("Gauche (90 deg)\n");
 					break;
 
 				case 'P':
-					// Bascule ON / OFF de la pompe et du buzzer en mode manuel
-					if (!pump_active)
-					{
-						HAL_GPIO_WritePin(PUMP_GPIO_PORT, PUMP_GPIO_PIN, GPIO_PIN_SET);
-						HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_SET);
-						pump_active = true;
-					}
-					else
-					{
-						HAL_GPIO_WritePin(PUMP_GPIO_PORT, PUMP_GPIO_PIN, GPIO_PIN_RESET);
-						HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_RESET);
-						pump_active = false;
-					}
+					pump_active = !pump_active;
+					HAL_GPIO_WritePin(PUMP_GPIO_PORT, PUMP_GPIO_PIN, pump_active ? GPIO_PIN_SET : GPIO_PIN_RESET);
 					break;
 
 				case 'U':
-					// Sécurise les actionneurs puis bascule en mode automatique
-					rotation_active = false;
-					integrated_angle_deg = 0.0f;
-					HAL_GPIO_WritePin(PUMP_GPIO_PORT, PUMP_GPIO_PIN, GPIO_PIN_RESET);
-					HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_RESET);
-					pump_active = false;
+					Stop_Actuators();
 					e_current_state = ST_AUTO_PATROL;
 					break;
 
 				default:
 					break;
 			}
-
-			// Mise à jour continue de l'angle pendant une rotation active
+			if (manual_moving_forward && distance_mm > 0 && distance_mm < OBSTACLE_DISTANCE)
+			    {
+					Stop_Forwarding();
+			    }
 			Update_Gyro_Rotation(gyro_z_dps, TARGET_TURN_90_DEG);
 			break;
 
-		case ST_AUTO_PATROL:
+		//-- Auto patrol ---------------------------
+		case ST_AUTO_PATROL :
+			if (entrance)
+			{
+				obstacle_detected = false;
+				rotation_active = false;
+				integrated_angle_deg = 0.0f;
+			}
+
+			if (command == 'S' || command == 'M')
+			{
+				Stop_Actuators();
+				e_current_state = ST_MANUAL;
+				break;
+			}
+
+			if (distance_mm > 0 && distance_mm < OBSTACLE_DISTANCE)
+			{
+				obstacle_detected = true;
+				e_current_state = ST_AUTO_REVERSE;
+			}
+			else
+			{
+				Motors_SetSpeed(0, AUTO_PATROL_SPEED);
+				Motors_SetSpeed(1, AUTO_PATROL_SPEED);
+			}
+			break;
+
+		//-- Auto reverse before turning -----------
+		case ST_AUTO_REVERSE :
+			if (entrance)
+			{
+				last_obstacle_tick = HAL_GetTick();
+				obstacle_detected = true;
+			}
+
+			if (command == 'S' || command == 'M')
+			{
+				Stop_Actuators();
+				e_current_state = ST_MANUAL;
+				break;
+			}
+
+			Motors_SetSpeed(0, AUTO_REVERSE_SPEED);
+			Motors_SetSpeed(1, AUTO_REVERSE_SPEED);
+			HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_SET);
+
+			if (HAL_GetTick() - last_obstacle_tick >= REVERSE_DURATION_MS)
+			{
+				HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_RESET);
+				obstacle_detected = false;
+				Start_Auto_Turn_90();
+				e_current_state = ST_AUTO_TURN;
+			}
+			break;
+
+		//-- Auto turn via IMU ---------------------
+		case ST_AUTO_TURN :
+			if (entrance && !rotation_active)
+			{
+				Start_Auto_Turn_90();
+			}
+
+			if (command == 'S' || command == 'M')
+			{
+				Stop_Actuators();
+				e_current_state = ST_MANUAL;
+				break;
+			}
+
+			Update_Gyro_Rotation(gyro_z_dps, TARGET_TURN_90_DEG);
+			if (!rotation_active)
+			{
+				e_current_state = ST_AUTO_PATROL;
+			}
 			break;
 
 		//-- Default state : normally never reached ---------
 		default :
-			Motors_SetSpeed(0, 0);
-			Motors_SetSpeed(1, 0);
-			HAL_GPIO_WritePin(PUMP_GPIO_PORT, PUMP_GPIO_PIN, GPIO_PIN_RESET);
-			HAL_GPIO_WritePin(BUZZER_PORT, BUZZER_PIN, GPIO_PIN_RESET);
-			pump_active = false;
-			rotation_active = false;
-			integrated_angle_deg = 0.0f;
+			Stop_Actuators();
 			e_current_state = ST_INIT;
 			break;
 	}
 
-	// Déclenchement périodique non bloquant de la mesure ultrason
+	// Déclenchement périodique de la mesure ultrason
 	if (HAL_GetTick() - last_ultrasonic_tick >= ULTRASONIC_PERIOD_MS)
 	{
 		BSP_HCSR04_run_measure(id_ultrason);
 		last_ultrasonic_tick = HAL_GetTick();
 	}
 
-	// Mémorisation de l'état pour détecter 'entrance' au prochain cycle
 	e_previous_state = e_current_state;
 }
